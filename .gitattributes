@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.java text diff=java
+*.xml text
+*.md text
+*.properties text
+*.yml text
+*.yaml text
