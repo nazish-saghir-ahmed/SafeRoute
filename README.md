@@ -1,10 +1,10 @@
 <div align="center">
 
-#  SafeRoute
+#  S A F E R O U T E
+
+### Because the shortest road isn't always the safe one.
 
 **Emergency Route Intelligence Engine**
-
-Find the best route when the shortest one isn't usable.
 
 ![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2-6DB33F?logo=springboot&logoColor=white)
