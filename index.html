@@ -8,12 +8,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <header class="topbar">
-    <a class="brand" href="/"><span class="brand-mark">✦</span><span><strong>SAFE<span>ROUTE</span></strong><small>EMERGENCY ROUTE INTELLIGENCE</small></span></a>
+    <a class="brand" href="./"><span class="brand-mark">✦</span><span><strong>SAFE<span>ROUTE</span></strong><small>EMERGENCY ROUTE INTELLIGENCE</small></span></a>
     <div class="topbar-right"><span class="system-pill"><i></i> SYSTEM ONLINE</span><a class="api-link" href="/swagger-ui.html" target="_blank">API DOCS ↗</a></div>
   </header>
 
@@ -30,6 +30,6 @@
     <section class="lower-grid"><div class="panel incidents-panel"><div class="panel-head"><div><p class="eyebrow">INCIDENT CONTROL</p><h2>Live road conditions</h2></div><button class="ghost-btn" id="refreshBtn">↻ REFRESH</button></div><div id="incidentList" class="incident-list"><div class="loading">Loading live conditions…</div></div></div><div class="panel report-panel"><div class="panel-head"><div><p class="eyebrow">FIELD REPORT</p><h2>Report an incident</h2></div><span class="report-dot"></span></div><form id="incidentForm"><label>ROAD<select id="roadId" required></select></label><div class="form-row"><label>TYPE<select id="incidentType"><option value="ACCIDENT">Accident</option><option value="OBSTRUCTION">Obstruction</option><option value="ROAD_CLOSURE">Road closure</option></select></label><label>SEVERITY<select id="severity"><option value="1">1 — Low</option><option value="2">2 — Moderate</option><option value="3" selected>3 — High</option><option value="4">4 — Severe</option><option value="5">5 — Critical</option></select></label></div><label>DESCRIPTION<textarea id="description" rows="3" maxlength="500" placeholder="What should responders know?"></textarea></label><label>EXPIRES IN <span class="unit">MINUTES</span><input id="expires" type="number" min="1" placeholder="Optional — remains active until resolved"></label><button class="outline-btn" type="submit">SUBMIT FIELD REPORT <b>↗</b></button></form><div id="toast" class="toast" role="status"></div></div></section>
     <footer><span>SAFEROUTE OPERATIONS CONSOLE</span><span>Built for the moments that matter.</span></footer>
   </main>
-  <script src="/app.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
