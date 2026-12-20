@@ -1,342 +1,351 @@
+import { CHECKPOINTS, ROADS, DEFAULT_TRIP, DEMO_STORAGE_KEY, INCIDENT_TYPES } from './data.js';
+import { routeAlternatives } from './routing.js';
+import { createLahoreMap } from './map.js';
+
 const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const checkpointById = Object.fromEntries(CHECKPOINTS.map((node) => [node.id, node]));
+const roadById = Object.fromEntries(ROADS.map((road) => [road.id, road]));
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+const fmt = (value, digits = 1) => Number(value).toFixed(digits);
 
-let network = { nodes: [], roads: [] };
-let cityMap = null;
-let routeLine = null;
-let checkpointLayer = null;
-let incidentLayer = null;
-let routeLayer = null;
-let lastStreetRouteRequest = 0;
-let routeCalculationInProgress = false;
+let incidents = loadIncidents();
+let mapView;
+let routeViews = [];
+let selectedRouteIndex = 0;
+let walkIndex = -1;
+let lastOSRMRequest = 0;
+let calculating = false;
 
-const demoNetwork = {
-  nodes: [
-    ['MINAR-E-PAKISTAN', 'Minar-e-Pakistan', 31.5925, 74.3095],
-    ['LIBERTY', 'Liberty Chowk', 31.5102, 74.3436],
-    ['GULBERG', 'Gulberg Main Boulevard', 31.5204, 74.3587],
-    ['KALMA', 'Kalma Chowk', 31.5007, 74.3415],
-    ['THOKAR', 'Thokar Niaz Baig', 31.4697, 74.2457],
-    ['AIRPORT', 'Allama Iqbal Airport', 31.5216, 74.4036],
-    ['DHA', 'DHA Phase 5', 31.4697, 74.4089],
-    ['RING', 'Lahore Ring Road', 31.4936, 74.4213]
-  ].map(([id, name, lat, lon]) => ({ id, name, lat, lon })),
-  roads: [
-    ['R1', 'Canal Road', 'GULBERG', 'AIRPORT', 5],
-    ['R2', 'Ferozepur Road', 'LIBERTY', 'KALMA', 4],
-    ['R3', 'Main Boulevard', 'LIBERTY', 'GULBERG', 2],
-    ['R4', 'Ring Road North', 'MINAR-E-PAKISTAN', 'AIRPORT', 8],
-    ['R5', 'Multan Road', 'KALMA', 'THOKAR', 7],
-    ['R6', 'DHA Link', 'KALMA', 'DHA', 6],
-    ['R7', 'Ring Road South', 'THOKAR', 'RING', 5],
-    ['R8', 'Airport Link', 'AIRPORT', 'DHA', 6]
-  ].map(([id, name, from, to, distanceKm]) => ({
-    id, name, from, to, distanceKm, bidirectional: true, activeIncidents: []
-  }))
-};
-
-let demoIncidents = JSON.parse(localStorage.getItem('saferoute-incidents') || '[]');
-
-function saveDemo() {
-  localStorage.setItem('saferoute-incidents', JSON.stringify(demoIncidents));
-}
-
-async function api(url, options = {}) {
+function loadIncidents() {
   try {
-    const response = await fetch(url, {
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options
-    });
-    if (!response.ok) throw new Error('API unavailable');
-    return response.status === 204 ? null : response.json();
-  } catch {
-    const method = options.method || 'GET';
-    if (url === '/api/network') {
-      return {
-        ...demoNetwork,
-        roads: demoNetwork.roads.map((road) => ({
-          ...road,
-          activeIncidents: demoIncidents.filter((incident) => incident.roadId === road.id && incident.status === 'ACTIVE')
-        }))
-      };
-    }
-    if (url === '/api/incidents' && method === 'GET') return demoIncidents;
-    if (url === '/api/incidents' && method === 'POST') {
-      const input = JSON.parse(options.body);
-      const incident = { ...input, id: Date.now(), status: 'ACTIVE', effective: true, createdAt: new Date().toISOString() };
-      demoIncidents.unshift(incident);
-      saveDemo();
-      return incident;
-    }
-    if (url.includes('/resolve')) {
-      const id = Number(url.split('/')[3]);
-      demoIncidents = demoIncidents.map((incident) => incident.id === id
-        ? { ...incident, status: 'RESOLVED', effective: false }
-        : incident);
-      saveDemo();
-      return {};
-    }
-    if (url === '/api/routes' && method === 'POST') {
-      const input = JSON.parse(options.body);
-      const paths = {
-        LIBERTY: {
-          GULBERG: ['LIBERTY', 'GULBERG'], AIRPORT: ['LIBERTY', 'GULBERG', 'AIRPORT'],
-          DHA: ['LIBERTY', 'KALMA', 'DHA'], THOKAR: ['LIBERTY', 'KALMA', 'THOKAR'],
-          'MINAR-E-PAKISTAN': ['LIBERTY', 'GULBERG', 'MINAR-E-PAKISTAN'],
-          KALMA: ['LIBERTY', 'KALMA'], RING: ['LIBERTY', 'KALMA', 'THOKAR', 'RING']
-        },
-        GULBERG: {
-          LIBERTY: ['GULBERG', 'LIBERTY'], AIRPORT: ['GULBERG', 'AIRPORT'],
-          DHA: ['GULBERG', 'AIRPORT', 'DHA'], KALMA: ['GULBERG', 'LIBERTY', 'KALMA'],
-          THOKAR: ['GULBERG', 'LIBERTY', 'KALMA', 'THOKAR'],
-          'MINAR-E-PAKISTAN': ['GULBERG', 'MINAR-E-PAKISTAN'],
-          RING: ['GULBERG', 'AIRPORT', 'DHA', 'RING']
-        },
-        KALMA: {
-          LIBERTY: ['KALMA', 'LIBERTY'], GULBERG: ['KALMA', 'LIBERTY', 'GULBERG'],
-          AIRPORT: ['KALMA', 'LIBERTY', 'GULBERG', 'AIRPORT'], DHA: ['KALMA', 'DHA'],
-          THOKAR: ['KALMA', 'THOKAR'], 'MINAR-E-PAKISTAN': ['KALMA', 'LIBERTY', 'GULBERG', 'MINAR-E-PAKISTAN'],
-          RING: ['KALMA', 'THOKAR', 'RING']
-        }
-      };
-      const nodes = paths[input.origin]?.[input.destination] || [input.origin, input.destination];
-      const estimate = Math.max(2, nodes.length * 2.8);
-      return {
-        primary: { nodes, roads: [], distanceKm: estimate, cost: estimate, nodesExplored: nodes.length },
-        alternatives: [], savedRouteId: null, algorithm: input.algorithm || 'DIJKSTRA'
-      };
-    }
-    throw new Error('This live demo uses local browser storage.');
+    const saved = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY) || '[]');
+    return Array.isArray(saved) ? saved.filter((item) => item.status === 'ACTIVE') : [];
+  } catch { return []; }
+}
+function saveIncidents() { localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(incidents)); }
+function announce(message, isError = false) {
+  const toast = $('#toast');
+  toast.textContent = message;
+  toast.dataset.kind = isError ? 'error' : 'success';
+  toast.classList.add('is-visible');
+  clearTimeout(window.__safeToastTimer);
+  window.__safeToastTimer = setTimeout(() => toast.classList.remove('is-visible'), 3400);
+}
+function nodeName(id) { return checkpointById[id]?.name || id; }
+
+function fillLocationSelect(selector, selectedValue) {
+  const select = $(selector);
+  const zones = new Map();
+  CHECKPOINTS.forEach((point) => {
+    if (!zones.has(point.zone)) zones.set(point.zone, []);
+    zones.get(point.zone).push(point);
+  });
+  select.innerHTML = '<option value="">Choose a checkpoint…</option>' + [...zones.entries()].map(([zone, points]) =>
+    `<optgroup label="${esc(zone)}">${points.map((point) => `<option value="${esc(point.id)}">${esc(point.name)} · ${esc(point.tag.toLowerCase())}</option>`).join('')}</optgroup>`
+  ).join('');
+  select.value = selectedValue;
+}
+function fillRoadSelect() {
+  $('#incident-road').innerHTML = ROADS.map((road) => `<option value="${esc(road.id)}">${esc(road.name)}</option>`).join('');
+}
+function updateCounters() {
+  $('#hero-node-count').textContent = CHECKPOINTS.length;
+  $('#hero-road-count').textContent = ROADS.length;
+  $('#hero-incident-count').textContent = incidents.length;
+  $('#incident-tally').textContent = `${incidents.length} ACTIVE`;
+}
+
+function incidentLocation(incident) {
+  const road = roadById[incident.roadId];
+  if (!road) return null;
+  const from = checkpointById[road.from];
+  const to = checkpointById[road.to];
+  return { lat: (from.lat + to.lat) / 2, lon: (from.lon + to.lon) / 2 };
+}
+function renderIncidentList() {
+  const list = $('#incidentList');
+  if (!incidents.length) {
+    list.innerHTML = '<p class="quiet-copy">No simulated incidents. The baseline network is clear.</p>';
+    updateCounters();
+    return;
   }
+  list.innerHTML = incidents.map((item) => {
+    const type = INCIDENT_TYPES.find((entry) => entry.id === item.type);
+    const road = roadById[item.roadId];
+    return `<article class="incident-row ${esc(item.type.toLowerCase())}"><span class="incident-sign">${item.type === 'ROAD_CLOSURE' ? '×' : '!'}</span><div class="incident-row-copy"><strong>${esc(type?.label || item.type)} <small>SEV ${Number(item.severity)}/5</small></strong><span>${esc(road?.name || item.roadId)}${item.note ? ` · ${esc(item.note)}` : ''}</span></div><button type="button" class="remove-incident" data-remove-incident="${esc(item.id)}" aria-label="Remove simulated ${esc(type?.label || item.type)}">×</button></article>`;
+  }).join('');
+  updateCounters();
 }
 
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[character]);
+function getEngineIncidents() {
+  const mode = $('#route-mode').value;
+  if (mode === 'shortest') return incidents.filter((item) => item.type === 'ROAD_CLOSURE');
+  return incidents;
 }
 
-function fmtType(type) {
-  return (type || '').replaceAll('_', ' ');
-}
-
-function fillSelect(selector, items, placeholder) {
-  const element = $(selector);
-  element.innerHTML = placeholder ? `<option value="">${escapeHtml(placeholder)}</option>` : '';
-  items.forEach((item) => {
-    const value = typeof item === 'string' ? item : item.value;
-    const label = typeof item === 'string' ? item : item.label;
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    element.appendChild(option);
-  });
-}
-
-function initMap() {
-  if (cityMap || !window.L) return;
-  cityMap = L.map('networkMap', { zoomControl: true, scrollWheelZoom: true }).setView([31.515, 74.355], 12);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
-  }).addTo(cityMap);
-  L.control.scale({ metric: true, imperial: false }).addTo(cityMap);
-  checkpointLayer = L.layerGroup().addTo(cityMap);
-  incidentLayer = L.layerGroup().addTo(cityMap);
-  routeLayer = L.layerGroup().addTo(cityMap);
-}
-
-function renderMap() {
-  initMap();
-  if (!cityMap) return;
-  checkpointLayer.clearLayers();
-  incidentLayer.clearLayers();
-
-  const nodesById = Object.fromEntries(network.nodes.map((node) => [node.id, node]));
-  network.nodes.forEach((node) => {
-    L.circleMarker([node.lat, node.lon], {
-      radius: 7, color: '#54e2e3', fillColor: '#07111f', fillOpacity: 1, weight: 3
-    }).bindTooltip(`${escapeHtml(node.name)} · checkpoint`).addTo(checkpointLayer);
-  });
-
-  network.roads.forEach((road) => {
-    const activeIncidents = road.activeIncidents || [];
-    const from = nodesById[road.from];
-    const to = nodesById[road.to];
-    if (!activeIncidents.length || !from || !to) return;
-
-    // The sample incident data identifies a road segment, not a GPS point.
-    // Show its midpoint and label it as approximate rather than implying precision.
-    const location = [(from.lat + to.lat) / 2, (from.lon + to.lon) / 2];
-    const marker = L.marker(location, {
-      icon: L.divIcon({ className: 'incident-map-marker', html: '!', iconSize: [22, 22], iconAnchor: [11, 11] })
-    });
-    const summary = activeIncidents.map((incident) => escapeHtml(fmtType(incident.type))).join(', ');
-    marker.bindPopup(`<strong>${summary}</strong><br>${escapeHtml(road.name)}<br><small>Approximate segment location</small>`);
-    marker.addTo(incidentLayer);
-  });
-}
-
-async function fetchStreetRoute(nodeIds) {
-  const nodesById = Object.fromEntries(network.nodes.map((node) => [node.id, node]));
-  const stops = nodeIds.map((id) => nodesById[id]).filter(Boolean);
-  if (stops.length < 2) return null;
-
-  // The OSRM public demo asks clients to keep to at most one request per second.
-  const wait = Math.max(0, 1000 - (Date.now() - lastStreetRouteRequest));
-  if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
-  lastStreetRouteRequest = Date.now();
-
-  const coordinates = stops.map((node) => `${node.lon},${node.lat}`).join(';');
-  const url = `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error('Street routing service unavailable');
+async function requestOSRM(pathIds) {
+  if (pathIds.length < 2) return null;
+  const delay = Math.max(0, 1050 - (Date.now() - lastOSRMRequest));
+  if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+  lastOSRMRequest = Date.now();
+  const coordinates = pathIds.map((id) => {
+    const point = checkpointById[id];
+    return `${point.lon},${point.lat}`;
+  }).join(';');
+  const url = `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error(`OSRM returned ${response.status}`);
   const data = await response.json();
-  if (data.code !== 'Ok' || !data.routes?.[0]?.geometry?.coordinates?.length) {
-    throw new Error('No drivable street route was returned');
-  }
-  const route = data.routes[0];
+  if (data.code !== 'Ok' || !data.routes?.[0]?.geometry?.coordinates?.length) throw new Error('No street route returned for these checkpoints.');
+  const first = data.routes[0];
+  const streetNames = (first.legs || []).flatMap((leg) => leg.steps || []).map((step) => step.name).filter(Boolean);
   return {
-    coordinates: route.geometry.coordinates.map(([lon, lat]) => [lat, lon]),
-    distanceKm: route.distance / 1000,
-    durationMin: route.duration / 60
+    coordinates: first.geometry.coordinates.map(([lon, lat]) => [lat, lon]),
+    distanceKm: first.distance / 1000,
+    durationMin: first.duration / 60,
+    streetNames: [...new Set(streetNames)].slice(0, 5)
   };
 }
 
-function renderIncidents(items) {
-  const list = $('#incidentList');
-  if (!items.length) {
-    list.innerHTML = '<div class="loading">No active incidents. Network is clear.</div>';
+function routeLabel(route, index) {
+  if (index === 0) return 'BEST BALANCED';
+  return `ALTERNATIVE ${String(index).padStart(2, '0')}`;
+}
+function renderRouteAlternatives() {
+  const list = $('#routeAlternatives');
+  $('#route-count-label').textContent = routeViews.length ? `${routeViews.length} OPTIONS` : '—';
+  if (!routeViews.length) {
+    list.innerHTML = '<p class="quiet-copy">Your alternatives will appear here.</p>';
     return;
   }
-  list.innerHTML = items.map((incident) => {
-    const typeClass = escapeHtml((incident.type || '').toLowerCase().replace('road_', ''));
-    const status = incident.effective ? 'Active now' : 'Expired';
-    const resolve = incident.status === 'ACTIVE'
-      ? `<button class="resolve-btn" data-resolve="${escapeHtml(incident.id)}">MARK RESOLVED</button>`
-      : '<small>RESOLVED</small>';
-    return `<div class="incident ${typeClass}"><div class="incident-main"><strong>${escapeHtml(fmtType(incident.type))} · ${escapeHtml(incident.roadId)}</strong><small>${escapeHtml(incident.description || 'No additional details')} · ${status}</small></div><div class="incident-side"><div class="severity">SEV ${escapeHtml(incident.severity)}/5</div>${resolve}</div></div>`;
+  list.innerHTML = routeViews.map((route, index) => {
+    const selected = index === selectedRouteIndex;
+    const distance = route.street ? `${fmt(route.street.distanceKm)} km` : `${fmt(route.model.distanceKm)} km-eq`;
+    const time = route.street ? `${Math.round(route.street.durationMin)} min` : '—';
+    return `<button type="button" class="alternative-card ${selected ? 'is-selected' : ''}" data-select-route="${index}" aria-pressed="${selected}"><span class="alt-rank">0${index + 1}</span><span class="alt-main"><strong>${esc(routeLabel(route, index))}</strong><small>${route.path.map((id) => esc(nodeName(id))).join(' → ')}</small></span><span class="alt-metrics"><b>${distance}</b><small>${time} · ${fmt(route.model.cost)} km-eq</small></span><span class="alt-arrow">${selected ? '●' : '↗'}</span></button>`;
   }).join('');
-  document.querySelectorAll('[data-resolve]').forEach((button) => {
-    button.onclick = () => resolveIncident(button.dataset.resolve);
-  });
 }
 
-async function refresh() {
-  try {
-    const [updatedNetwork, incidents] = await Promise.all([api('/api/network'), api('/api/incidents')]);
-    network = updatedNetwork;
-    const active = incidents.filter((incident) => incident.status === 'ACTIVE' && incident.effective);
-    $('#nodeCount').textContent = updatedNetwork.nodes.length;
-    $('#roadCount').textContent = updatedNetwork.roads.length;
-    $('#activeCount').textContent = active.length;
-    $('#lastSync').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    fillSelect('#origin', updatedNetwork.nodes.map((node) => ({ value: node.id, label: node.name })), 'Select origin');
-    fillSelect('#destination', updatedNetwork.nodes.map((node) => ({ value: node.id, label: node.name })), 'Select destination');
-    fillSelect('#roadId', updatedNetwork.roads.map((road) => ({ value: `${road.id} — ${road.name}`, label: `${road.id} — ${road.name}` })), 'Select affected road');
-    $('#roadId').onchange = (event) => { event.target.dataset.road = event.target.value.split(' — ')[0]; };
-    renderMap();
-    renderIncidents(incidents);
-  } catch (error) {
-    showToast(error.message, true);
+function renderSelectedRoute() {
+  const route = routeViews[selectedRouteIndex];
+  if (!route) {
+    $('#routeSummary').innerHTML = '<div class="summary-empty"><span class="empty-glyph">⌁</span><p>Pick two Lahore checkpoints to inspect the corridor.</p></div>';
+    $('#routeInspector').innerHTML = '<div class="inspector-empty"><span>◎</span><p>Calculate a route to see the checkpoint chain, street distance and decision score.</p></div>';
+    $('#active-route-tag').textContent = 'NO ROUTE';
+    $('#map-route-chip').innerHTML = '<span class="map-route-icon">↗</span><span><small>SELECT A CORRIDOR</small><strong>Choose origin & destination</strong></span>';
+    renderRouteAlternatives();
+    return;
   }
-}
-
-async function calculate(event) {
-  event.preventDefault();
+  const street = route.street;
   const origin = $('#origin').value;
   const destination = $('#destination').value;
-  if (!origin || !destination || routeCalculationInProgress) return;
+  const pathNames = route.path.map(nodeName);
+  const metricLabel = street ? 'OSRM STREET ROUTE' : 'MODEL FALLBACK';
+  $('#routeSummary').innerHTML = `<div class="summary-kicker"><span class="status-dot mint"></span>${metricLabel}<span class="summary-id mono">LHE / ${String(selectedRouteIndex + 1).padStart(2, '0')}</span></div><h4>${esc(nodeName(origin))}<span>→</span>${esc(nodeName(destination))}</h4><div class="summary-stats"><div><small>DISTANCE</small><strong>${street ? `${fmt(street.distanceKm)}<i> km</i>` : `${fmt(route.model.distanceKm)}<i> km-eq</i>`}</strong></div><div><small>EST. DRIVE</small><strong>${street ? `${Math.round(street.durationMin)}<i> min</i>` : '—'}</strong></div><div><small>RISK SCORE</small><strong>${fmt(route.model.cost)}<i> km-eq</i></strong></div></div><p class="summary-path">${pathNames.map((name) => `<span>${esc(name)}</span>`).join('<b>›</b>')}</p><p class="summary-source">${street ? `Street geometry from OSRM demo${street.streetNames.length ? ` · ${street.streetNames.map(esc).join(', ')}` : ''}. Not live traffic.` : 'OSRM is unavailable; showing checkpoint-corridor fallback. Distance/time are not street measurements.'}</p>`;
 
-  routeCalculationInProgress = true;
-  const submitButton = $('#routeForm button[type="submit"]');
-  submitButton.disabled = true;
-  const box = $('#routeResult');
-  box.className = 'route-result';
-  box.innerHTML = '<div class="loading">Finding a safe route and matching it to Lahore streets…</div>';
+  $('#routeInspector').innerHTML = `<div class="inspector-stats"><div><span>GRAPH LINKS</span><strong>${route.model.edgeIds.length}</strong></div><div><span>SETTLED NODES</span><strong>${route.model.explored}</strong></div><div><span>SIMULATED PENALTY</span><strong>+${fmt(route.model.riskPenalty)} km-eq</strong></div></div><ol class="checkpoint-chain">${route.path.map((id, index) => `<li class="${index === 0 ? 'start' : index === route.path.length - 1 ? 'end' : ''}"><span class="chain-marker">${String(index + 1).padStart(2, '0')}</span><span><strong>${esc(nodeName(id))}</strong><small>${index === 0 ? 'ORIGIN' : index === route.path.length - 1 ? 'DESTINATION' : esc(checkpointById[id]?.zone || 'CHECKPOINT')}</small></span></li>`).join('')}</ol>`;
+  $('#active-route-tag').textContent = route.street ? 'OSRM MATCHED' : 'MODEL FALLBACK';
+  $('#map-route-chip').innerHTML = `<span class="map-route-icon">↗</span><span><small>${esc(nodeName(origin))} → ${esc(nodeName(destination))}</small><strong>${street ? `${fmt(street.distanceKm)} km · ${Math.round(street.durationMin)} min` : `${fmt(route.model.distanceKm)} km-eq · model only`}</strong></span>`;
+  renderRouteAlternatives();
+  renderWalkthrough(true);
+}
 
+function renderWalkthrough(reset = false) {
+  const route = routeViews[selectedRouteIndex];
+  const trace = route?.model?.steps || [];
+  if (reset) walkIndex = -1;
+  if (!trace.length) {
+    $('#graphTrace').innerHTML = '<p class="quiet-copy">Calculate a route to generate a step-by-step traversal trace.</p>';
+    $('#queueView').innerHTML = '<span class="queue-placeholder">—</span>';
+    $('#settledView').innerHTML = '<span class="queue-placeholder">None yet</span>';
+    $('#settledCount').textContent = '0';
+    $('#stepProgress').textContent = 'WAITING FOR ROUTE';
+    $('#traceCaption').textContent = 'Each settled node updates the frontier; simulated hazards change edge weights before the search begins.';
+    return;
+  }
+  if (walkIndex < 0) {
+    $('#graphTrace').innerHTML = `<div class="trace-intro"><span class="trace-origin">${esc(nodeName(route.path[0]))}</span><span class="trace-line"></span><span class="trace-destination">${esc(nodeName(route.path.at(-1)))}</span></div><p>Ready to inspect ${trace.length} priority-queue operations for this route.</p>`;
+    $('#queueView').innerHTML = '<span class="queue-placeholder">Press “Next step”</span>';
+    $('#settledView').innerHTML = '<span class="queue-placeholder">None yet</span>';
+    $('#settledCount').textContent = '0';
+    $('#stepProgress').textContent = `0 / ${trace.length} OPERATIONS`;
+    return;
+  }
+  const step = trace[Math.min(walkIndex, trace.length - 1)];
+  const settled = trace.slice(0, walkIndex + 1).map((item) => item.settled);
+  const pathSet = new Set(route.path);
+  $('#graphTrace').innerHTML = `<div class="trace-progress"><span class="trace-count">STEP ${String(walkIndex + 1).padStart(2, '0')}</span><strong>${esc(nodeName(step.settled))}</strong><span class="mono">settled at ${fmt(step.cost)} km-eq</span></div><div class="trace-rail">${route.path.map((id, index) => `<div class="trace-node ${settled.includes(id) ? 'is-settled' : ''} ${id === step.settled ? 'is-current' : ''} ${pathSet.has(id) ? 'is-path' : ''}"><span>${String(index + 1).padStart(2, '0')}</span><strong>${esc(nodeName(id))}</strong></div>`).join('')}</div><p>Settled the lowest-cost frontier node, then relaxed its outgoing links.</p>`;
+  const frontier = step.frontier.slice(0, 7);
+  $('#queueView').innerHTML = frontier.length ? frontier.map((item, index) => `<span class="queue-chip ${index === 0 ? 'first' : ''}"><b>${esc(nodeName(item.node))}</b><i>${fmt(item.cost)}</i></span>`).join('') : '<span class="queue-placeholder">Frontier empty</span>';
+  $('#settledView').innerHTML = settled.map((id) => `<span class="settled-chip">${esc(nodeName(id))}</span>`).join('');
+  $('#settledCount').textContent = String(settled.length);
+  $('#stepProgress').textContent = `${String(walkIndex + 1).padStart(2, '0')} / ${String(trace.length).padStart(2, '0')} OPERATIONS`;
+  $('#traceCaption').textContent = `Dijkstra settles ${nodeName(step.settled)} at ${fmt(step.cost)} km-equivalent. Hazard penalties are already included in the edge costs.`;
+}
+
+async function calculateRoute(event, { keepSelection = false } = {}) {
+  event?.preventDefault();
+  const origin = $('#origin').value;
+  const destination = $('#destination').value;
+  if (!origin || !destination) return announce('Choose both a Lahore origin and destination.', true);
+  if (origin === destination) return announce('Choose two different checkpoints.', true);
+  if (calculating) return;
+  calculating = true;
+  const button = $('#routeForm button[type="submit"]');
+  button.disabled = true;
+  button.classList.add('is-loading');
+  button.querySelector('span').textContent = 'SEARCHING CORRIDORS…';
+  $('#routeSummary').innerHTML = '<div class="route-loading"><span class="loading-pulse"></span><span>Scoring the corridor graph, then asking OSRM for street geometry…</span></div>';
   try {
-    const result = await api('/api/routes', {
-      method: 'POST',
-      body: JSON.stringify({ origin, destination, algorithm: $('#algorithm').value })
-    });
-    const primary = result.primary;
-    let streetRoute = null;
-    let geometryMessage = 'Street routing service unavailable; showing the checkpoint corridor on the live map.';
-
-    try {
-      streetRoute = await fetchStreetRoute(primary.nodes);
-      geometryMessage = 'Road geometry from OpenStreetMap-based routing (OSRM demo); live traffic is not included.';
-    } catch (error) {
-      console.info('Using checkpoint corridor fallback:', error.message);
+    const limit = Number($('#route-count').value) || 3;
+    const models = routeAlternatives(origin, destination, { roads: ROADS, incidents: getEngineIncidents(), limit });
+    if (!models.length) {
+      routeViews = [];
+      renderSelectedRoute();
+      announce('No open route exists in this simulated network. Remove a closure or choose another pair.', true);
+      return;
     }
+    routeViews = models.map((model) => ({ model, path: model.path, street: null }));
+    selectedRouteIndex = keepSelection ? Math.min(selectedRouteIndex, routeViews.length - 1) : 0;
+    renderSelectedRoute();
+    mapView.renderNetwork(incidents);
+    mapView.drawRoutes(routeViews, selectedRouteIndex);
+    $('#traceCaption').textContent = 'Route selected. Matching the candidate corridors to public street geometry…';
 
-    const nodesById = Object.fromEntries(network.nodes.map((node) => [node.id, node]));
-    const fallbackCoordinates = primary.nodes.map((id) => nodesById[id]).filter(Boolean).map((node) => [node.lat, node.lon]);
-    const coordinates = streetRoute?.coordinates || fallbackCoordinates;
-    routeLayer.clearLayers();
-    routeLine = coordinates.length > 1
-      ? L.polyline(coordinates, { color: '#a78bfa', weight: 7, opacity: 0.94, lineCap: 'round', lineJoin: 'round' }).addTo(routeLayer)
-      : null;
-
-    const stopNames = primary.nodes.map((id) => nodesById[id]?.name || id);
-    const drivingDetails = streetRoute
-      ? `<span>STREET DISTANCE <b>${streetRoute.distanceKm.toFixed(1)} km</b></span><span>EST. DRIVE <b>${Math.round(streetRoute.durationMin)} min</b></span>`
-      : `<span>NETWORK DISTANCE <b>${Number(primary.distanceKm).toFixed(1)} km</b></span>`;
-    box.innerHTML = `<p class="eyebrow">RECOMMENDED LAHORE ROUTE</p><h3>${escapeHtml(nodesById[origin]?.name || origin)} → ${escapeHtml(nodesById[destination]?.name || destination)}</h3><div class="route-path">${stopNames.map(escapeHtml).join(' → ')}</div><div class="route-meta">${drivingDetails}<span>RISK-ADJUSTED COST <b>${Number(primary.cost).toFixed(1)}</b></span><span>CHECKPOINTS <b>${primary.nodesExplored}</b></span></div><p class="route-source">${escapeHtml(geometryMessage)}</p>`;
-
-    if (routeLine) {
-      cityMap.fitBounds(routeLine.getBounds(), { padding: [30, 30], maxZoom: 14 });
+    for (const route of routeViews) {
+      try { route.street = await requestOSRM(route.path); }
+      catch (error) { console.info('OSRM fallback:', error.message); }
     }
+    renderSelectedRoute();
+    mapView.drawRoutes(routeViews, selectedRouteIndex);
+    mapView.focusRoute(routeViews[selectedRouteIndex]);
+    if (!routeViews.some((route) => route.street)) announce('OSRM demo did not respond; model corridor fallback is shown.', true);
   } catch (error) {
-    box.innerHTML = `<div class="loading">${escapeHtml(error.message)}</div>`;
+    console.error(error);
+    announce(error.message || 'Route calculation failed.', true);
   } finally {
-    routeCalculationInProgress = false;
-    submitButton.disabled = false;
+    calculating = false;
+    button.disabled = false;
+    button.classList.remove('is-loading');
+    button.querySelector('span').textContent = 'CALCULATE CORRIDORS';
   }
 }
 
-async function submitIncident(event) {
-  event.preventDefault();
-  const road = $('#roadId').dataset.road || $('#roadId').value.split(' — ')[0];
-  if (!road) return showToast('Choose an affected road first.', true);
-  try {
-    await api('/api/incidents', {
-      method: 'POST',
-      body: JSON.stringify({
-        roadId: road,
-        type: $('#incidentType').value,
-        severity: Number($('#severity').value),
-        description: $('#description').value || null
-      })
-    });
-    event.target.reset();
-    showToast('Lahore incident reported. Routes will recalculate automatically.');
-    await refresh();
-  } catch (error) {
-    showToast(error.message, true);
-  }
+function injectIncident({ roadId, type, severity, note = '' }) {
+  incidents.unshift({ id: `SIM-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`, roadId, type, severity: Number(severity), note, status: 'ACTIVE', createdAt: new Date().toISOString() });
+  incidents = incidents.slice(0, 12);
+  saveIncidents();
+  renderIncidentList();
+  mapView.renderNetwork(incidents);
+  if ($('#origin').value && $('#destination').value) calculateRoute(null, { keepSelection: false });
 }
 
-async function resolveIncident(id) {
-  try {
-    await api(`/api/incidents/${id}/resolve`, { method: 'POST' });
-    showToast('Incident marked as resolved.');
-    await refresh();
-  } catch (error) {
-    showToast(error.message, true);
-  }
+function clearSimulation() {
+  incidents = [];
+  saveIncidents();
+  renderIncidentList();
+  mapView.renderNetwork(incidents);
+  if ($('#origin').value && $('#destination').value) calculateRoute(null);
+  announce('Local simulation cleared. Baseline graph restored.');
 }
 
-function showToast(message, isError = false) {
-  const toast = $('#toast');
-  toast.textContent = message;
-  toast.style.color = isError ? 'var(--red)' : 'var(--green)';
-  clearTimeout(window.toastTimer);
-  window.toastTimer = setTimeout(() => { toast.textContent = ''; }, 5000);
+function setCheckpoint(id, role) {
+  const select = role === 'origin' ? $('#origin') : $('#destination');
+  select.value = id;
+  mapView.closePopup();
+  announce(`${nodeName(id)} set as ${role}.`);
 }
 
-$('#routeForm').addEventListener('submit', calculate);
-$('#incidentForm').addEventListener('submit', submitIncident);
-$('#refreshBtn').addEventListener('click', refresh);
-refresh();
-setInterval(refresh, 30000);
+function renderRouteState() {
+  renderIncidentList();
+  mapView.renderNetwork(incidents);
+  if ($('#origin').value && $('#destination').value) calculateRoute(null);
+}
+
+function init() {
+  fillLocationSelect('#origin', DEFAULT_TRIP.origin);
+  fillLocationSelect('#destination', DEFAULT_TRIP.destination);
+  fillRoadSelect();
+  $('#incident-road').value = 'R24';
+
+  mapView = createLahoreMap({
+    checkpoints: CHECKPOINTS,
+    roads: ROADS,
+    onPickCheckpoint: setCheckpoint,
+    onMove: (latlng) => { $('#map-coordinates').textContent = `${latlng.lat.toFixed(4)}° N  ${latlng.lng.toFixed(4)}° E`; },
+    onTileError: () => { $('#map-error').hidden = false; }
+  });
+
+  $('#hero-node-count').textContent = CHECKPOINTS.length;
+  $('#hero-road-count').textContent = ROADS.length;
+  renderIncidentList();
+  renderSelectedRoute();
+
+  $('#routeForm').addEventListener('submit', (event) => calculateRoute(event));
+  $('#incidentForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    injectIncident({ roadId: $('#incident-road').value, type: $('#incident-type').value, severity: $('#incident-severity').value, note: $('#incident-note').value.trim() });
+    $('#incident-note').value = '';
+    announce('Simulated incident added locally. Rechecking candidate corridors.');
+  });
+  $('#routeAlternatives').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-select-route]');
+    if (!button) return;
+    selectedRouteIndex = Number(button.dataset.selectRoute);
+    renderSelectedRoute();
+    mapView.drawRoutes(routeViews, selectedRouteIndex);
+    mapView.focusRoute(routeViews[selectedRouteIndex]);
+  });
+  $('#incidentList').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remove-incident]');
+    if (!button) return;
+    incidents = incidents.filter((item) => item.id !== button.dataset.removeIncident);
+    saveIncidents();
+    renderIncidentList();
+    mapView.renderNetwork(incidents);
+    if ($('#origin').value && $('#destination').value) calculateRoute(null);
+    announce('Simulation removed; route costs recalculated.');
+  });
+  $$('.layer-toggle').forEach((button) => button.addEventListener('click', () => {
+    const active = button.getAttribute('aria-pressed') !== 'true';
+    button.setAttribute('aria-pressed', String(active));
+    button.classList.toggle('is-active', active);
+    mapView.setLayer(button.dataset.layer, active);
+  }));
+  $$('[data-scenario]').forEach((button) => button.addEventListener('click', () => {
+    const scenario = button.dataset.scenario;
+    if (scenario === 'clear') return clearSimulation();
+    const type = scenario === 'closure' ? 'ROAD_CLOSURE' : 'ACCIDENT';
+    const roadId = 'R24';
+    $('#incident-road').value = roadId;
+    $('#incident-type').value = type;
+    $('#incident-severity').value = scenario === 'closure' ? '5' : '4';
+    injectIncident({ roadId, type, severity: $('#incident-severity').value, note: scenario === 'closure' ? 'Demo closure' : 'Demo disruption' });
+    announce(`${type.replaceAll('_', ' ').toLowerCase()} scenario applied. All changes are local simulation.`);
+  }));
+  $$('[data-action="swap-route"]').forEach((button) => button.addEventListener('click', () => {
+    const origin = $('#origin').value;
+    $('#origin').value = $('#destination').value;
+    $('#destination').value = origin;
+  }));
+  $$('[data-action="reset-demo"]').forEach((button) => button.addEventListener('click', () => {
+    clearSimulation();
+    fillLocationSelect('#origin', DEFAULT_TRIP.origin);
+    fillLocationSelect('#destination', DEFAULT_TRIP.destination);
+    routeViews = [];
+    renderSelectedRoute();
+    mapView.drawRoutes([], 0);
+    mapView.map.setView([31.54, 74.342], 12);
+    announce('Demo reset to Liberty Chowk → Allama Iqbal Airport. Calculate to request street geometry.');
+  }));
+  $('#stepWalkButton').addEventListener('click', () => {
+    const count = routeViews[selectedRouteIndex]?.model?.steps.length || 0;
+    if (!count) return announce('Calculate a route before stepping through Dijkstra.', true);
+    walkIndex = Math.min(walkIndex + 1, count - 1);
+    renderWalkthrough();
+  });
+  $$('[data-action="reset-walk"]').forEach((button) => button.addEventListener('click', () => { walkIndex = -1; renderWalkthrough(); }));
+}
+
+document.addEventListener('DOMContentLoaded', init, { once: true });

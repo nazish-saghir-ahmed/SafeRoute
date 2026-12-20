@@ -2,37 +2,132 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#07111f" />
-  <meta name="description" content="SafeRoute Lahore emergency route intelligence with an interactive OpenStreetMap street map and incident-aware route planning." />
-  <title>SafeRoute | Lahore Emergency Route Intelligence</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#080d13" />
+  <meta name="description" content="Explore Lahore routes, compare street geometry and test clearly simulated disruptions in the SafeRoute route-intelligence prototype." />
+  <title>SafeRoute — Lahore Response Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="grain" aria-hidden="true"></div>
   <header class="topbar">
-    <a class="brand" href="./"><span class="brand-mark">✦</span><span><strong>SAFE<span>ROUTE</span></strong><small>LAHORE EMERGENCY ROUTE INTELLIGENCE</small></span></a>
-    <div class="topbar-right"><span class="system-pill"><i></i> SYSTEM ONLINE</span><a class="api-link" href="https://github.com/nazish-saghir-ahmed/SafeRoute" target="_blank" rel="noopener">SOURCE ↗</a></div>
+    <a class="brand" href="#top" aria-label="SafeRoute home">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M8 30 17 20 13 15 22 6M18 34l5-7-4-4 11-13"/><circle cx="8" cy="30" r="2"/><circle cx="30" cy="10" r="2"/></svg></span>
+      <span class="brand-copy"><strong>SAFE<span>ROUTE</span></strong><small>LAHORE · RESPONSE INTELLIGENCE</small></span>
+    </a>
+    <nav class="main-nav" aria-label="Primary navigation">
+      <a href="#planner">Route desk</a><a href="#incident-lab">Scenario lab</a><a href="#algorithm">How it works</a>
+    </nav>
+    <div class="topbar-actions">
+      <span class="mode-chip"><i></i> PROTOTYPE · SIMULATION</span>
+      <button class="icon-button" type="button" data-action="reset-demo" aria-label="Reset demo state" title="Reset demo state">↺</button>
+    </div>
   </header>
-  <main class="shell">
-    <section class="hero"><div><p class="eyebrow">FIELD OPERATIONS / LAHORE</p><h1>The safest route<br><em>isn't always the shortest.</em></h1><p class="hero-copy">Model Lahore road conditions, account for incidents, and move responders with confidence.</p></div><div class="hero-stat"><span>ACTIVE NETWORK</span><strong id="nodeCount">—</strong><small>INTERSECTIONS MONITORED</small></div></section>
-    <section class="metrics" id="metrics"><div class="metric-card"><span class="metric-icon cyan">◈</span><div><small>ACTIVE INCIDENTS</small><strong id="activeCount">—</strong><p>Live on the network</p></div></div><div class="metric-card"><span class="metric-icon amber">↯</span><div><small>ROADS MONITORED</small><strong id="roadCount">—</strong><p>Lahore coverage</p></div></div><div class="metric-card"><span class="metric-icon purple">◎</span><div><small>ROUTE ENGINE</small><strong>DIJKSTRA</strong><p>Incident-aware scoring</p></div></div><div class="metric-card"><span class="metric-icon green">✓</span><div><small>LAST SYNC</small><strong id="lastSync">—</strong><p>Automatic refresh</p></div></div></section>
-    <section class="workspace">
-      <div class="panel map-panel">
-        <div class="panel-head"><div><p class="eyebrow">LAHORE STREET MAP</p><h2>Live city map</h2></div><span class="live-label"><i></i> OPENSTREETMAP DATA</span></div>
-        <div class="map-wrap"><div id="networkMap" aria-label="Interactive OpenStreetMap of Lahore with route and incident overlays"></div><div class="map-legend"><span><i class="legend-line safe-route"></i>Road route</span><span><i class="legend-dot"></i>Checkpoint</span><span><i class="legend-dot incident-dot"></i>Reported incident</span></div></div>
-        <p class="map-source-note">Street map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Report a map issue ↗</a></p>
+
+  <main id="top" class="page-shell">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span>01</span> LAHORE / STREET-LEVEL ROUTING</p>
+        <h1 id="hero-title">Every detour<br /><em>has a reason.</em></h1>
+        <p class="hero-lede">See the streets between two points. Test a disruption. Understand why the route changes.</p>
+        <div class="hero-actions"><a class="button button-primary" href="#planner">Open route desk <span aria-hidden="true">↘</span></a><span class="hero-note"><b>OSM</b> streets · local Dijkstra simulation</span></div>
       </div>
-      <div class="panel route-panel"><div class="panel-head"><div><p class="eyebrow">ROUTE PLANNER</p><h2>Find a safe route</h2></div><span class="route-badge">LAHORE SMART ROUTING</span></div><form id="routeForm"><label>ORIGIN<select id="origin" required></select></label><label>DESTINATION<select id="destination" required></select></label><div class="form-row"><label>ALGORITHM<select id="algorithm"><option value="DIJKSTRA">Dijkstra</option><option value="A_STAR">A* (when available)</option></select></label><label>ALTERNATIVES<select id="alternatives"><option value="0">Primary only</option><option value="2">+ 2 alternatives</option><option value="5">+ 5 alternatives</option></select></label></div><label class="check"><input id="saveRoute" type="checkbox"><span></span>Watch this route for live recalculation</label><button class="primary-btn" type="submit"><span>CALCULATE SAFEST ROUTE</span><b>→</b></button></form><div id="routeResult" class="route-result empty"><div class="route-empty-icon">⌁</div><p>Set an origin and destination to calculate an incident-aware route.</p></div></div>
+      <aside class="hero-instrument" aria-label="Prototype status">
+        <div class="instrument-head"><span>NETWORK SNAPSHOT</span><span class="mono">PK · LHE</span></div>
+        <div class="instrument-route" aria-hidden="true"><span class="route-node"></span><span class="route-dash"></span><span class="route-node active"></span><span class="route-dash short"></span><span class="route-node end"></span></div>
+        <div class="instrument-values"><div><small>CHECKPOINTS</small><strong id="hero-node-count">—</strong></div><div><small>MODEL LINKS</small><strong id="hero-road-count">—</strong></div><div><small>INCIDENTS</small><strong id="hero-incident-count">0</strong></div></div>
+        <p class="instrument-foot"><i></i> DEMO DATA · NOT A LIVE FEED</p>
+      </aside>
     </section>
-    <section class="lower-grid"><div class="panel incidents-panel"><div class="panel-head"><div><p class="eyebrow">INCIDENT CONTROL</p><h2>Live road conditions</h2></div><button class="ghost-btn" id="refreshBtn">↻ REFRESH</button></div><div id="incidentList" class="incident-list"><div class="loading">Loading live conditions…</div></div></div><div class="panel report-panel"><div class="panel-head"><div><p class="eyebrow">FIELD REPORT</p><h2>Report an incident</h2></div><span class="report-dot"></span></div><form id="incidentForm"><label>ROAD<select id="roadId" required></select></label><div class="form-row"><label>TYPE<select id="incidentType"><option value="ACCIDENT">Accident</option><option value="OBSTRUCTION">Obstruction</option><option value="ROAD_CLOSURE">Road closure</option></select></label><label>SEVERITY<select id="severity"><option value="1">1 — Low</option><option value="2">2 — Moderate</option><option value="3" selected>3 — High</option><option value="4">4 — Severe</option><option value="5">5 — Critical</option></select></label></div><label>DESCRIPTION<textarea id="description" rows="3" maxlength="500" placeholder="What should responders know?"></textarea></label><label>EXPIRES IN <span class="unit">MINUTES</span><input id="expires" type="number" min="1" placeholder="Optional — remains active until resolved"></label><button class="outline-btn" type="submit">SUBMIT FIELD REPORT <b>↗</b></button></form><div id="toast" class="toast" role="status"></div></div></section>
-    <footer class="site-footer"><span>SAFEROUTE OPERATIONS CONSOLE · LAHORE</span><div class="team-credit"><small>BUILT BY</small><strong>Umar Imran · Nazish Saghir · Zuryat Fatima · Omama Tanveer</strong></div></footer>
+
+    <section class="status-strip" aria-label="Service and network status">
+      <div class="status-cell"><span class="status-dot mint"></span><span>MAP TILES</span><strong>OPENSTREETMAP</strong></div>
+      <div class="status-cell"><span class="status-dot amber"></span><span>ROUTE GEOMETRY</span><strong>OSRM PUBLIC DEMO</strong></div>
+      <div class="status-cell"><span class="status-dot lavender"></span><span>INCIDENTS</span><strong>LOCAL SIMULATION ONLY</strong></div>
+      <p>Not for operational emergency dispatch · Estimated duration is not live traffic</p>
+    </section>
+
+    <section id="planner" class="planner-section" aria-labelledby="planner-title">
+      <div class="section-heading">
+        <div><p class="eyebrow"><span>02</span> DISPATCH / SANDBOX</p><h2 id="planner-title">Route desk<span class="heading-period">.</span></h2></div>
+        <div class="section-heading-meta"><span class="map-coord" id="map-coordinates">31.5100° N&nbsp; 74.3406° E</span><span class="mini-status"><i></i> MODEL READY</span></div>
+      </div>
+
+      <div class="workspace">
+        <section class="map-panel" aria-label="Lahore map and route overlays">
+          <div class="map-toolbar">
+            <div class="map-title"><span class="eyebrow">LIVE STREET BASEMAP</span><strong>Lahore corridor view</strong></div>
+            <div class="map-tools" role="group" aria-label="Map layer visibility">
+              <button type="button" class="layer-toggle is-active" data-layer="checkpoints" aria-pressed="true"><i class="legend-node"></i> Nodes</button>
+              <button type="button" class="layer-toggle is-active" data-layer="incidents" aria-pressed="true"><i class="legend-hazard"></i> Simulations</button>
+              <button type="button" class="layer-toggle" data-layer="model" aria-pressed="false"><i class="legend-model"></i> Model links</button>
+            </div>
+          </div>
+          <div class="map-frame"><div id="networkMap" role="application" aria-label="Interactive OpenStreetMap of Lahore. Use route controls or select a checkpoint marker." tabindex="0"></div>
+            <div class="map-corner-label"><span>BASE LAYER</span><strong>OSM · LAHORE</strong></div>
+            <div id="map-route-chip" class="map-route-chip" aria-live="polite"><span class="map-route-icon">↗</span><span><small>SELECT A CORRIDOR</small><strong>Choose origin & destination</strong></span></div>
+            <div class="map-legend" aria-label="Map legend"><span><i class="legend-route"></i> Selected path</span><span><i class="legend-alt"></i> Alternative</span><span><i class="legend-node"></i> Checkpoint</span><span><i class="legend-hazard"></i> Simulated hazard</span></div>
+            <div id="map-error" class="map-error" hidden>Map tiles could not be reached. Route controls remain available.</div>
+          </div>
+          <div class="map-footnote"><span>Approximate checkpoint anchors · road snapping provided by OSRM when available</span><span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span></div>
+        </section>
+
+        <aside class="dispatch-panel" aria-label="Route planner controls">
+          <div class="dispatch-head"><div><p class="eyebrow">PLAN A MOVEMENT</p><h3>Build a corridor</h3></div><span class="dispatch-index">RTE / 001</span></div>
+          <form id="routeForm" class="route-form">
+            <label class="field-label" for="origin">ORIGIN <span>01</span><select id="origin" required></select></label>
+            <button type="button" class="swap-button" data-action="swap-route" aria-label="Swap origin and destination">⇅</button>
+            <label class="field-label" for="destination">DESTINATION <span>02</span><select id="destination" required></select></label>
+            <div class="route-options"><label class="field-label" for="route-mode">ROUTE MODE<select id="route-mode"><option value="balanced">Balanced</option><option value="shortest">Shortest distance</option><option value="lowest-risk">Lowest simulated risk</option></select></label><label class="field-label" for="route-count">OPTIONS<select id="route-count"><option value="3">Compare 3</option><option value="2">Compare 2</option><option value="1">Primary only</option></select></label></div>
+            <button class="button button-primary calculate-button" type="submit"><span>CALCULATE CORRIDORS</span><b aria-hidden="true">↗</b></button>
+          </form>
+          <div class="route-summary" id="routeSummary" aria-live="polite"><div class="summary-empty"><span class="empty-glyph">⌁</span><p>Pick two Lahore checkpoints to inspect the corridor.</p></div></div>
+          <div class="alternative-block"><div class="subhead"><span>ROUTE OPTIONS</span><span id="route-count-label" class="mono">—</span></div><div id="routeAlternatives" class="route-alternatives" aria-live="polite"><p class="quiet-copy">Your alternatives will appear here.</p></div></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="lower-grid">
+      <section id="incident-lab" class="panel incident-lab" aria-labelledby="incident-title">
+        <div class="panel-heading"><div><p class="eyebrow"><span>03</span> TEST A DISRUPTION</p><h2 id="incident-title">Scenario lab</h2></div><span class="lab-badge">SIMULATED</span></div>
+        <p class="section-copy">Add a local-only hazard to a model link and see how Dijkstra changes the route. No report is sent to an authority.</p>
+        <div class="scenario-presets" role="group" aria-label="Example scenario presets"><button type="button" data-scenario="clear">Clear network</button><button type="button" data-scenario="accident">Accident · high severity</button><button type="button" data-scenario="closure">Close primary link</button></div>
+        <form id="incidentForm" class="incident-form">
+          <label class="field-label" for="incident-road">AFFECTED MODEL LINK<select id="incident-road" required></select></label>
+          <div class="incident-fields"><label class="field-label" for="incident-type">TYPE<select id="incident-type"><option value="ACCIDENT">Accident</option><option value="OBSTRUCTION">Obstruction</option><option value="ROAD_CLOSURE">Road closure</option></select></label><label class="field-label" for="incident-severity">SEVERITY<select id="incident-severity"><option value="1">1 · Low</option><option value="2">2 · Moderate</option><option value="3" selected>3 · High</option><option value="4">4 · Severe</option><option value="5">5 · Critical</option></select></label></div>
+          <label class="field-label" for="incident-note">SHORT NOTE <input id="incident-note" maxlength="100" placeholder="e.g. vehicle obstruction" /></label>
+          <button class="button button-outline" type="submit">INJECT SIMULATED INCIDENT <span aria-hidden="true">＋</span></button>
+        </form>
+        <div class="incident-list-head"><span>LOCAL INCIDENT REGISTRY</span><span id="incident-tally" class="mono">0 ACTIVE</span></div>
+        <div id="incidentList" class="incident-list" aria-live="polite"><p class="quiet-copy">No simulated incidents. The baseline network is clear.</p></div>
+      </section>
+
+      <section class="panel route-inspector" aria-labelledby="inspector-title">
+        <div class="panel-heading"><div><p class="eyebrow"><span>04</span> ACTIVE CORRIDOR</p><h2 id="inspector-title">Route inspector</h2></div><span id="active-route-tag" class="mono">NO ROUTE</span></div>
+        <div id="routeInspector" class="inspector-empty"><span>◎</span><p>Calculate a route to see the checkpoint chain, street distance and decision score.</p></div>
+        <div class="inspector-disclaimer"><span class="disclaimer-icon">i</span><p>Model links and risk penalties are illustrative. Street distance/time is requested from OSRM public demo and may be unavailable.</p></div>
+      </section>
+    </section>
+
+    <section id="algorithm" class="algorithm-section" aria-labelledby="algorithm-title">
+      <div class="section-heading algorithm-heading"><div><p class="eyebrow"><span>05</span> DECISION TRANSPARENCY</p><h2 id="algorithm-title">Inside the route choice<span class="heading-period">.</span></h2><p class="section-copy">Step through the same local graph search behind the selected corridor. The priority queue always settles the lowest current cost first.</p></div><div class="algorithm-controls"><button class="button button-quiet" type="button" data-action="reset-walk">Reset</button><button class="button button-primary" type="button" data-action="step-walk" id="stepWalkButton">Next step <span aria-hidden="true">→</span></button></div></div>
+      <div class="algorithm-console">
+        <div class="algorithm-visual"><div class="console-topline"><span>PRIORITY QUEUE / LIVE TRACE</span><span id="stepProgress" class="mono">WAITING FOR ROUTE</span></div><div id="graphTrace" class="graph-trace"><p class="quiet-copy">Calculate a route to generate a step-by-step traversal trace.</p></div><div class="trace-caption" id="traceCaption">Each settled node updates the frontier; simulated hazards change edge weights before the search begins.</div></div>
+        <div class="algorithm-side"><div class="data-box"><div class="subhead"><span>FRONTIER</span><span class="mono">LOW → HIGH</span></div><div id="queueView" class="queue-view"><span class="queue-placeholder">—</span></div></div><div class="data-box"><div class="subhead"><span>SETTLED NODES</span><span id="settledCount" class="mono">0</span></div><div id="settledView" class="settled-view"><span class="queue-placeholder">None yet</span></div></div><div class="cost-note"><span>SCORING RULE</span><strong>edge distance + incident penalty</strong><small>Accident ×2.5/severity · obstruction ×1.2/severity · closure = unavailable</small></div></div>
+      </div>
+    </section>
+
+    <section class="trust-band" aria-label="Prototype data note"><div class="trust-mark">!</div><div><strong>A decision-support prototype, not an emergency dispatch system.</strong><p>No verified live incident feed, responder integration or live traffic data is connected. Use public routing/map services for exploration only.</p></div><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data & attribution ↗</a></section>
+
+    <footer class="site-footer"><div class="footer-brand"><span class="brand-mark small-mark" aria-hidden="true">S↗</span><span><strong>SAFEROUTE / LAHORE</strong><small>EXPLAINABLE ROUTING PROTOTYPE</small></span></div><div class="team-credit"><small>BUILT BY</small><strong>Umar Imran <i>·</i> Nazish Saghir <i>·</i> Zuryat Fatima <i>·</i> Omama Tanveer</strong></div><span class="footer-version mono">FRONTEND DEMO / 2026</span></footer>
   </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="./app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
