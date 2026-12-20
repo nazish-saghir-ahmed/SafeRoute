@@ -119,12 +119,14 @@ function renderRouteAlternatives() {
     list.innerHTML = '<p class="quiet-copy">Your alternatives will appear here.</p>';
     return;
   }
+  const highestCost = Math.max(...routeViews.map((route) => route.model.cost), 0.1);
   list.innerHTML = routeViews.map((route, index) => {
     const selected = index === selectedRouteIndex;
     const distance = route.street ? `${fmt(route.street.distanceKm)} km` : `${fmt(route.model.distanceKm)} km-eq`;
     const time = route.street ? `${Math.round(route.street.durationMin)} min` : '—';
-    return `<button type="button" class="alternative-card ${selected ? 'is-selected' : ''}" data-select-route="${index}" aria-pressed="${selected}"><span class="alt-rank">0${index + 1}</span><span class="alt-main"><strong>${esc(routeLabel(route, index))}</strong><small>${route.path.map((id) => esc(nodeName(id))).join(' → ')}</small></span><span class="alt-metrics"><b>${distance}</b><small>${time} · ${fmt(route.model.cost)} km-eq</small></span><span class="alt-arrow">${selected ? '●' : '↗'}</span></button>`;
-  }).join('');
+    const costWidth = Math.max(8, Math.min(100, (route.model.cost / highestCost) * 100));
+    return `<button type="button" class="alternative-card ${selected ? 'is-selected' : ''}" data-select-route="${index}" aria-pressed="${selected}"><span class="alt-rank">0${index + 1}</span><span class="alt-main"><strong>${esc(routeLabel(route, index))}</strong><small>${route.path.map((id) => esc(nodeName(id))).join(' → ')}</small><span class="alt-cost-track" role="img" aria-label="Relative simulated model cost; higher is longer"><i style="width:${costWidth}%"></i></span></span><span class="alt-metrics"><b>${distance}</b><small>${time} · ${fmt(route.model.cost)} km-eq</small></span><span class="alt-arrow">${selected ? '●' : '↗'}</span></button>`;
+  }).join('') + '<p class="alt-cost-note">Relative model cost · longer bar means higher simulated cost</p>';
 }
 
 function renderSelectedRoute() {
